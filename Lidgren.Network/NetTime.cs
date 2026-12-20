@@ -18,25 +18,31 @@ USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 */
 using System;
-using System.Collections.Generic;
-using System.Text;
 using System.Diagnostics;
 
 namespace Lidgren.Network
 {
 	/// <summary>
-	/// Time service
+	///  Provides a high-resolution* monotonic clock for network timing.
 	/// </summary>
-	public static partial class NetTime
-	{
-		/// <summary>
-		/// Given seconds it will output a human friendly readable string (milliseconds if less than 60 seconds)
-		/// </summary>
-		public static string ToReadable(double seconds)
+	public static class NetTime
+    {
+        private static readonly long s_timeInitialized = Stopwatch.GetTimestamp();
+
+        /// <summary>
+        ///  Returns a current timestamp relative to the initialization of the network clock.
+        /// </summary>
+        /// <remarks> Essentially, number of seconds since the application started.</remarks>
+        public static double Now { get => Stopwatch.GetElapsedTime(s_timeInitialized).TotalSeconds; } // NowSeconds?
+
+        /// <summary>
+        /// Given seconds it will output a human friendly readable string (milliseconds if less than 60 seconds)
+        /// </summary>
+        public static string ToReadable(double seconds)
 		{
-			if (seconds > 60)
-				return TimeSpan.FromSeconds(seconds).ToString();
-			return (seconds * 1000.0).ToString("N2") + " ms";
+            return seconds >= 60.0
+                    ? TimeSpan.FromSeconds(seconds).ToString()
+                    : $"{(seconds * 1000.0):N2} ms";
 		}
 	}
 }

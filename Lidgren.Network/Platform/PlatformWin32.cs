@@ -141,16 +141,5 @@ namespace Lidgren.Network
 			return s_sha.ComputeHash(bytes, offset, count);
 		}
 	}
-
-	public static partial class NetTime
-	{
-		private static readonly long s_timeInitialized = Stopwatch.GetTimestamp();
-		private static readonly double s_dInvFreq = 1.0 / (double)Stopwatch.Frequency;
-		
-		/// <summary>
-		/// Get number of seconds since the application started
-		/// </summary>
-		public static double Now { get { return (double)(Stopwatch.GetTimestamp() - s_timeInitialized) * s_dInvFreq; } }
-	}
 }
 #endif
