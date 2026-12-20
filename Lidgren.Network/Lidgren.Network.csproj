@@ -1,21 +1,16 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Version>0.0.1</Version>
+    <TargetFramework>net10.0</TargetFramework>
+    <Version>2026.1.0.0</Version>
     <OutputType>Library</OutputType>
+     
     <AssemblyName>Lidgren.Network</AssemblyName>
     <RootNamespace>Lidgren.Network</RootNamespace>
-    <TargetFramework>net10.0</TargetFramework>
+    <Copyright>Copyright ©  2012</Copyright>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
-	<GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile> <!-- yes, I enabled this on purpose as well. -->
   </PropertyGroup>
-  
-  <PropertyGroup Condition="'$(Configuration)' == 'Debug'">
-    <GenerateDocumentationFile>true</GenerateDocumentationFile>
-  </PropertyGroup>
-
-  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
-    <DefineConstants>$(DefineConstants);__CONSTRAINED__</DefineConstants>
-  </PropertyGroup>
-
 </Project>
