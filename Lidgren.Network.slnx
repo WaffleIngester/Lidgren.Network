@@ -1,0 +1,4 @@
+﻿<Solution>
+  <Project Path="Lidgren.Network/Lidgren.Network.csproj"/>
+  <Project Path="UnitTests/UnitTests.csproj" />
+</Solution>

@@ -1,7 +1,6 @@
 ﻿#define USE_SHA256
 
 using System;
-using System.Security.Cryptography;
 using System.Text;
 
 namespace Lidgren.Network
@@ -26,7 +25,7 @@ namespace Lidgren.Network
 			string ccstr = one + two.PadLeft(one.Length, '0');
 			byte[] cc = NetUtility.ToByteArray(ccstr);
 
-			var ccHashed = NetUtility.ComputeSHAHash(cc);
+			var ccHashed = NetUtility.ComputeSHA256Hash(cc);
 			return new NetBigInteger(NetUtility.ToHexString(ccHashed), 16);
 		}
 
@@ -56,14 +55,14 @@ namespace Lidgren.Network
 		public static byte[] ComputePrivateKey(string username, string password, byte[] salt)
 		{
 			byte[] tmp = Encoding.UTF8.GetBytes(username + ":" + password);
-			byte[] innerHash = NetUtility.ComputeSHAHash(tmp);
+			byte[] innerHash = NetUtility.ComputeSHA256Hash(tmp);
 
 			byte[] total = new byte[innerHash.Length + salt.Length];
 			Buffer.BlockCopy(salt, 0, total, 0, salt.Length);
 			Buffer.BlockCopy(innerHash, 0, total, salt.Length, innerHash.Length);
 
 			// x   ie. H(salt || H(username || ":" || password))
-			return new NetBigInteger(NetUtility.ToHexString(NetUtility.ComputeSHAHash(total)), 16).ToByteArrayUnsigned();
+			return new NetBigInteger(NetUtility.ToHexString(NetUtility.ComputeSHA256Hash(total)), 16).ToByteArrayUnsigned();
 		}
 
 		/// <summary>
@@ -121,7 +120,7 @@ namespace Lidgren.Network
 
 			byte[] cc = NetUtility.ToByteArray(ccstr);
 
-			var ccHashed = NetUtility.ComputeSHAHash(cc);
+			var ccHashed = NetUtility.ComputeSHA256Hash(cc);
 
 			return new NetBigInteger(NetUtility.ToHexString(ccHashed), 16).ToByteArrayUnsigned();
 		}
@@ -156,24 +155,6 @@ namespace Lidgren.Network
 			var bx = g.ModPow(x, N);
 			var btmp = B.Add(N.Multiply(k)).Subtract(bx.Multiply(k)).Mod(N);
 			return btmp.ModPow(x.Multiply(u).Add(a), N).ToByteArrayUnsigned();
-		}
-
-		/// <summary>
-		/// Create XTEA symmetrical encryption object from sessionValue
-		/// </summary>
-		public static NetXtea CreateEncryption(NetPeer peer, byte[] sessionValue)
-		{
-			var hash = NetUtility.ComputeSHAHash(sessionValue);
-			
-			var key = new byte[16];
-			for(int i=0;i<16;i++)
-			{
-				key[i] = hash[i];
-				for (int j = 1; j < hash.Length / 16; j++)
-					key[i] ^= hash[i + (j * 16)];
-			}
-
-			return new NetXtea(peer, key);
 		}
 	}
 }

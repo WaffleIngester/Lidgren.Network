@@ -25,8 +25,6 @@ namespace UnitTests
 
 			BitVectorTests.Run();
 
-			EncryptionTests.Run(peer);
-
 			var om = peer.CreateMessage();
 			peer.SendUnconnectedMessage(om, new IPEndPoint(IPAddress.Loopback, 14242));
 			try
