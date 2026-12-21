@@ -1,28 +1,13 @@
-**Note! Not actively developed any more; only accepting trivial or minor bug fixes.**
+# Lidgren.Network - Animal Game...?
+Lidgren.Network is a networking library for .NET, which uses a single UDP to develier a simple API for connecting a client to a server, reading, and sending messages.
 
-# Lidgren.Network ![](https://api.travis-ci.org/RevoluPowered/lidgren-network-gen3.svg?branch=master)
-Lidgren.Network is a networking library for .NET framework, which uses a single UDP socket to deliver a simple API for connecting a client to a server, reading and sending messages.
+This fork **should not be used** unless you know what you're doing. It is **not actively maintained**.
 
-This has been updated for use with Unity3D, feel free to send PRs for other bugs fixes.
-To use this in Unity3D just enable the experimental .NET framework.
-you can do this in Edit -> Project Settings -> Player -> Other Settings -> Api Compatibility Level -> .NET 4.6
+More information... One day, maybe?
 
-Platforms supported:
-- Linux
-- Mac
-- OSX
+If you are interested in an actively-maintained version, why not check out [Space Wizards Edition](https://github.com/space-wizards/SpaceWizards.Lidgren.Network/tree/wizards)?
 
-Platforms/Toolchains which need testing:
-- Android
-- iPhone
-- Xamarin
+## Supported Version
+This was haphazardly ported to `.NET 10`.
 
-Tested in:
-- Mono (alpha and beta)
-- .NET 4.6
-- Unity 2017.1 -> 2018.1.
-
-Future Roadmap:
-- Update to latest .NET 4.6
-- Investigate officially supporting .NET Core.
-- Improve test suite so that tests are run on all platforms we support, for each release.
+Most functions *should work* as expected...
