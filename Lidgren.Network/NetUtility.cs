@@ -46,6 +46,8 @@ namespace Lidgren.Network
 		[Obsolete("Use NetTime.Now instead.")]
         public static double Now { get => NetTime.Now; }
 
+        private static IPAddress s_broadcastAddress;
+
 
         /// <summary>
         ///  Gets the seed for this platform.
@@ -136,6 +138,13 @@ namespace Lidgren.Network
             }
             return IPAddress.Broadcast;
         }
+        
+
+		/// <summary>
+		///  Get the cached broadcast address, if it exists. Otherwise, caches then returns it.
+		/// </summary>
+		/// <returns> The cached broadcast address.</returns>
+		public static IPAddress GetCachedBroadcastAddress() => s_broadcastAddress ??= GetBroadcastAddress();
 
         /// <summary>
         /// Gets my local IPv4 address (not necessarily external) and subnet mask
@@ -163,76 +172,84 @@ namespace Lidgren.Network
             return null;
         }
 
-        public static void Sleep(int milliseconds)
-        {
-            System.Threading.Thread.Sleep(milliseconds);
-        }
-
         public static IPAddress CreateAddressFromBytes(byte[] bytes)
         {
             return new IPAddress(bytes);
         }
 
+        /// <summary>
+        /// Resolve endpoint callback
+        /// </summary>
+        [Obsolete("Please don't use these old callbacks.")]
+		public delegate void ResolveEndPointCallback(NetEndPoint? endPoint);
 
-		/// <summary>
-		/// Resolve endpoint callback
-		/// </summary>
-		public delegate void ResolveEndPointCallback(NetEndPoint endPoint);
+        /// <summary>
+        /// Resolve address callback
+        /// </summary>
+        [Obsolete("Please don't use these old callbacks.")]
+        public delegate void ResolveAddressCallback(NetAddress? adr);
 
-		/// <summary>
-		/// Resolve address callback
-		/// </summary>
-		public delegate void ResolveAddressCallback(NetAddress adr);
+        /// <summary>
+        ///  Return whether the provided network address is of a supported family type. That is: is it an IPv4 or IPv6 network address?
+        /// </summary>
+        public static bool IsSupportedAddressFamily(NetAddress addr) => addr.AddressFamily is AddressFamily.InterNetwork or AddressFamily.InterNetworkV6;
 
-		/// <summary>
-		/// Get IPv4 endpoint from notation (xxx.xxx.xxx.xxx) or hostname and port number (asynchronous version)
+        /// <summary>
+		/// Resolve an IPv4 address, IPv6 address, or hostname.
 		/// </summary>
-		public static void ResolveAsync(string ipOrHost, int port, ResolveEndPointCallback callback)
+		public static NetAddress? Resolve(string ipOrHost)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(ipOrHost);
+            ipOrHost = ipOrHost.Trim();
+
+            if (NetAddress.TryParse(ipOrHost, out NetAddress? ipAddress))
+            {
+                if (IsSupportedAddressFamily(ipAddress))
+                    return ipAddress;
+                throw new ArgumentException("This method will not currently resolve other than IPv4 or IPv6 addresses");
+            }
+
+			// must be a host name...
+            try
+            {
+                NetAddress[] addresses = Dns.GetHostAddresses(ipOrHost);
+                foreach (var address in addresses)
+                {
+                    if (address.AddressFamily == AddressFamily.InterNetwork || address.AddressFamily == AddressFamily.InterNetworkV6)
+                        return address;
+                }
+                return null;
+            }
+            catch (SocketException ex)
+            {
+				if (ex.SocketErrorCode != SocketError.HostNotFound)
+					throw;
+
+                //LogWrite(string.Format(CultureInfo.InvariantCulture, "Failed to resolve host '{0}'.", ipOrHost));
+                return null;
+            }
+        }
+
+        /// <summary>
+        ///  Resolve an IPv4, IPv6, or hostname endpoint and port number.
+        /// </summary>
+        public static NetEndPoint? Resolve(string ipOrHost, int port)
 		{
-			ResolveAsync(ipOrHost, delegate(NetAddress adr)
+			NetAddress? addr = Resolve(ipOrHost);
+			return addr is null ? null : new NetEndPoint(addr, port);
+		}
+
+        /// <summary>
+        /// [""ASYNC""] Resolve an IPv4 address, IPv6 address, or hostname.
+        /// </summary>
+        public static void ResolveAsync(string ipOrHost, ResolveAddressCallback callback)
+		{
+            ArgumentException.ThrowIfNullOrWhiteSpace(ipOrHost);
+            ipOrHost = ipOrHost.Trim();
+
+			if (NetAddress.TryParse(ipOrHost, out NetAddress? ipAddress))
 			{
-				if (adr == null)
-				{
-					callback(null);
-				}
-				else
-				{
-					callback(new NetEndPoint(adr, port));
-				}
-			});
-		}
-
-		/// <summary>
-		/// Get IPv4 endpoint from notation (xxx.xxx.xxx.xxx) or hostname and port number
-		/// </summary>
-		public static NetEndPoint Resolve(string ipOrHost, int port)
-		{
-			var adr = Resolve(ipOrHost);
-			return adr == null ? null : new NetEndPoint(adr, port);
-		}
-
-		private static IPAddress s_broadcastAddress;
-		public static IPAddress GetCachedBroadcastAddress()
-		{
-			if (s_broadcastAddress == null)
-				s_broadcastAddress = GetBroadcastAddress();
-			return s_broadcastAddress;
-		}
-
-		/// <summary>
-		/// Get IPv4 address from notation (xxx.xxx.xxx.xxx) or hostname (asynchronous version)
-		/// </summary>
-		public static void ResolveAsync(string ipOrHost, ResolveAddressCallback callback)
-		{
-			if (string.IsNullOrEmpty(ipOrHost))
-				throw new ArgumentException("Supplied string must not be empty", "ipOrHost");
-
-			ipOrHost = ipOrHost.Trim();
-
-			NetAddress ipAddress = null;
-			if (NetAddress.TryParse(ipOrHost, out ipAddress))
-			{
-				if (ipAddress.AddressFamily == AddressFamily.InterNetwork || ipAddress.AddressFamily == AddressFamily.InterNetworkV6)
+				if (IsSupportedAddressFamily(ipAddress))
 				{
 					callback(ipAddress);
 					return;
@@ -241,111 +258,65 @@ namespace Lidgren.Network
 			}
 
 			// ok must be a host name
-			IPHostEntry entry;
-			try
-			{
-				Dns.BeginGetHostEntry(ipOrHost, delegate(IAsyncResult result)
-				{
-					try
-					{
-						entry = Dns.EndGetHostEntry(result);
-					}
-					catch (SocketException ex)
-					{
-						if (ex.SocketErrorCode == SocketError.HostNotFound)
-						{
-							//LogWrite(string.Format(CultureInfo.InvariantCulture, "Failed to resolve host '{0}'.", ipOrHost));
-							callback(null);
-							return;
-						}
-						else
-						{
-							throw;
-						}
-					}
+            try
+            {
+                Dns.BeginGetHostEntry(ipOrHost, delegate (IAsyncResult result)
+                {
+                    IPHostEntry entry;
+                    try
+                    {
+                        entry = Dns.EndGetHostEntry(result);
+                    }
+                    catch (SocketException ex)
+                    {
+                        if (ex.SocketErrorCode != SocketError.HostNotFound)
+                            throw;
 
-					if (entry == null)
-					{
-						callback(null);
-						return;
-					}
+                        //LogWrite(string.Format(CultureInfo.InvariantCulture, "Failed to resolve host '{0}'.", ipOrHost));
+                        callback(null);
+                        return;
+                    }
 
-					// check each entry for a valid IP address
-					foreach (var ipCurrent in entry.AddressList)
-					{
-						if (ipCurrent.AddressFamily == AddressFamily.InterNetwork || ipCurrent.AddressFamily == AddressFamily.InterNetworkV6)
-						{
-							callback(ipCurrent);
-							return;
-						}
-					}
+                    // check each entry for a valid IP address
+                    foreach (var ipCurrent in entry.AddressList)
+                    {
+                        if (IsSupportedAddressFamily(ipCurrent))
+                        {
+                            callback(ipCurrent);
+                            return;
+                        }
+                    }
 
-					callback(null);
-				}, null);
-			}
-			catch (SocketException ex)
-			{
-				if (ex.SocketErrorCode == SocketError.HostNotFound)
-				{
-					//LogWrite(string.Format(CultureInfo.InvariantCulture, "Failed to resolve host '{0}'.", ipOrHost));
-					callback(null);
-				}
-				else
-				{
-					throw;
-				}
-			}
-		}
+                    callback(null);
+                }, null);
+            }
+            catch (SocketException ex)
+            {
+                if (ex.SocketErrorCode != SocketError.HostNotFound)
+                    throw;
+
+                //LogWrite(string.Format(CultureInfo.InvariantCulture, "Failed to resolve host '{0}'.", ipOrHost));
+                callback(null);
+            }
+        }
 
         /// <summary>
-		/// Get IPv4 address from notation (xxx.xxx.xxx.xxx) or hostname
-		/// </summary>
-		public static NetAddress Resolve(string ipOrHost)
-		{
-			if (string.IsNullOrEmpty(ipOrHost))
-				throw new ArgumentException("Supplied string must not be empty", "ipOrHost");
+        /// [""ASYNC""] Resolve an IPv4, IPv6, or hostname endpoint and port number.
+        /// </summary>
+        public static void ResolveAsync(string ipOrHost, int port, ResolveEndPointCallback callback)
+        {
+            ResolveAsync(ipOrHost, delegate (NetAddress? addr) {
+                if (addr == null)
+                    callback(null);
+                else
+                    callback(new NetEndPoint(addr, port));
+            });
+        }
 
-			ipOrHost = ipOrHost.Trim();
-
-			NetAddress ipAddress = null;
-			if (NetAddress.TryParse(ipOrHost, out ipAddress))
-			{
-				if (ipAddress.AddressFamily == AddressFamily.InterNetwork || ipAddress.AddressFamily == AddressFamily.InterNetworkV6)
-					return ipAddress;
-				throw new ArgumentException("This method will not currently resolve other than IPv4 or IPv6 addresses");
-			}
-
-			// ok must be a host name
-			try
-			{
-				var addresses = Dns.GetHostAddresses(ipOrHost);
-				if (addresses == null)
-					return null;
-				foreach (var address in addresses)
-				{
-					if (address.AddressFamily == AddressFamily.InterNetwork || address.AddressFamily == AddressFamily.InterNetworkV6)
-						return address;
-				}
-				return null;
-			}
-			catch (SocketException ex)
-			{
-				if (ex.SocketErrorCode == SocketError.HostNotFound)
-				{
-					//LogWrite(string.Format(CultureInfo.InvariantCulture, "Failed to resolve host '{0}'.", ipOrHost));
-					return null;
-				}
-				else
-				{
-					throw;
-				}
-			}
-		}
-
-		/// <summary>
-		/// Create a hex string from an Int64 value
-		/// </summary>
-		public static string ToHexString(long data) => Convert.ToHexString(BitConverter.GetBytes(data));
+        /// <summary>
+        /// Create a hex string from an Int64 value
+        /// </summary>
+        public static string ToHexString(long data) => Convert.ToHexString(BitConverter.GetBytes(data));
 
         /// <summary>
         /// Create a hex string from an array of bytes
@@ -430,13 +401,11 @@ namespace Lidgren.Network
 
 		internal static bool CompareElements(byte[] one, byte[] two)
 		{
-			if (one.Length != two.Length)
-				return false;
-			for (int i = 0; i < one.Length; i++)
-				if (one[i] != two[i])
-					return false;
-			return true;
-		}
+			if (one == null || two == null)
+				throw new ArgumentException();
+            
+			return one.AsSpan().SequenceEqual(two);
+        }
 
 		internal static int RelativeSequenceNumber(int nr, int expected)
 		{
@@ -575,6 +544,15 @@ namespace Lidgren.Network
             if (endPoint.AddressFamily == AddressFamily.InterNetwork)
                 return new IPEndPoint(endPoint.Address.MapToIPv6(), endPoint.Port);
             return endPoint;
+        }
+
+		/// <summary>
+		///  Sleep for the specified number of milliseconds.
+		/// </summary>
+		/// <param name="milliseconds"> Milliseconds to sleep for.</param>
+        public static void Sleep(int milliseconds)
+        {
+            System.Threading.Thread.Sleep(milliseconds);
         }
     }
 }
