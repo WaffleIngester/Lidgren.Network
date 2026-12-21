@@ -30,6 +30,8 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Collections.Generic;
 using System.Security.Cryptography;
+using System.Net.NetworkInformation;
+using System.Diagnostics;
 
 namespace Lidgren.Network
 {
@@ -38,7 +40,139 @@ namespace Lidgren.Network
 	/// </summary>
 	public static partial class NetUtility
 	{
-		private static readonly bool IsMono = Type.GetType("Mono.Runtime") != null;
+		/// <summary>
+		///  Returns the same timestamp as NetTime.Now.
+		/// </summary>
+		[Obsolete("Use NetTime.Now instead.")]
+        public static double Now { get => NetTime.Now; }
+
+
+        /// <summary>
+        ///  Gets the seed for this platform.
+        /// </summary>
+        /// <param name="seedInc"> Offset from the base seed.</param>
+        /// <returns> Platform-specific seed at the specified offset.</returns>
+        [CLSCompliant(false)]
+        public static ulong GetPlatformSeed(int seedInc)
+        {
+            ulong seed = (ulong)Stopwatch.GetTimestamp();
+            return seed ^ ((ulong)Environment.WorkingSet + (ulong)seedInc);
+        }
+
+
+        private static NetworkInterface GetNetworkInterface()
+        {
+			// TODO: cleanup
+            var computerProperties = IPGlobalProperties.GetIPGlobalProperties();
+            if (computerProperties == null)
+                return null;
+
+            var nics = NetworkInterface.GetAllNetworkInterfaces();
+            if (nics == null || nics.Length < 1)
+                return null;
+
+            NetworkInterface best = null;
+            foreach (NetworkInterface adapter in nics)
+            {
+                if (adapter.NetworkInterfaceType == NetworkInterfaceType.Loopback || adapter.NetworkInterfaceType == NetworkInterfaceType.Unknown)
+                    continue;
+                if (!adapter.Supports(NetworkInterfaceComponent.IPv4))
+                    continue;
+                if (best == null)
+                    best = adapter;
+                if (adapter.OperationalStatus != OperationalStatus.Up)
+                    continue;
+
+                // make sure this adapter has any ipv4 addresses
+                IPInterfaceProperties properties = adapter.GetIPProperties();
+                foreach (UnicastIPAddressInformation unicastAddress in properties.UnicastAddresses)
+                {
+                    if (unicastAddress != null && unicastAddress.Address != null && unicastAddress.Address.AddressFamily == AddressFamily.InterNetwork)
+                    {
+                        // Yes it does, return this network interface.
+                        return adapter;
+                    }
+                }
+            }
+            return best;
+        }
+
+        /// <summary>
+        /// If available, returns the bytes of the physical (MAC) address for the first usable network interface
+        /// </summary>
+        public static byte[] GetMacAddressBytes()
+        {
+            var ni = GetNetworkInterface();
+            if (ni == null)
+                return null;
+            return ni.GetPhysicalAddress().GetAddressBytes();
+        }
+
+        public static IPAddress GetBroadcastAddress()
+        {
+            var ni = GetNetworkInterface();
+            if (ni == null)
+                return null;
+
+            var properties = ni.GetIPProperties();
+            foreach (UnicastIPAddressInformation unicastAddress in properties.UnicastAddresses)
+            {
+                if (unicastAddress != null && unicastAddress.Address != null && unicastAddress.Address.AddressFamily == AddressFamily.InterNetwork)
+                {
+                    var mask = unicastAddress.IPv4Mask;
+                    byte[] ipAdressBytes = unicastAddress.Address.GetAddressBytes();
+                    byte[] subnetMaskBytes = mask.GetAddressBytes();
+
+                    if (ipAdressBytes.Length != subnetMaskBytes.Length)
+                        throw new ArgumentException("Lengths of IP address and subnet mask do not match.");
+
+                    byte[] broadcastAddress = new byte[ipAdressBytes.Length];
+                    for (int i = 0; i < broadcastAddress.Length; i++)
+                    {
+                        broadcastAddress[i] = (byte)(ipAdressBytes[i] | (subnetMaskBytes[i] ^ 255));
+                    }
+                    return new IPAddress(broadcastAddress);
+                }
+            }
+            return IPAddress.Broadcast;
+        }
+
+        /// <summary>
+        /// Gets my local IPv4 address (not necessarily external) and subnet mask
+        /// </summary>
+        public static IPAddress GetMyAddress(out IPAddress mask)
+        {
+            var ni = GetNetworkInterface();
+            if (ni == null)
+            {
+                mask = null;
+                return null;
+            }
+
+            IPInterfaceProperties properties = ni.GetIPProperties();
+            foreach (UnicastIPAddressInformation unicastAddress in properties.UnicastAddresses)
+            {
+                if (unicastAddress != null && unicastAddress.Address != null && unicastAddress.Address.AddressFamily == AddressFamily.InterNetwork)
+                {
+                    mask = unicastAddress.IPv4Mask;
+                    return unicastAddress.Address;
+                }
+            }
+
+            mask = null;
+            return null;
+        }
+
+        public static void Sleep(int milliseconds)
+        {
+            System.Threading.Thread.Sleep(milliseconds);
+        }
+
+        public static IPAddress CreateAddressFromBytes(byte[] bytes)
+        {
+            return new IPAddress(bytes);
+        }
+
 
 		/// <summary>
 		/// Resolve endpoint callback
@@ -460,11 +594,22 @@ namespace Lidgren.Network
 			return bdr.ToString();
 		}
 
-		public static byte[] ComputeSHAHash(byte[] bytes)
-		{
-			// this is defined in the platform specific files
-			return ComputeSHAHash(bytes, 0, bytes.Length);
-		}
+		/// <summary>
+		///  Computes a SHA256 hash of the specified byte array.
+		/// </summary>
+		/// <param name="bytes"> Bytes to hash.</param>
+		/// <returns> A byte array containing the hashed data.</returns>
+        public static byte[] ComputeSHAHash(byte[] bytes) => SHA256.HashData(bytes);
+
+        /// <summary>
+        ///  Computes a SHA256 hash at the specified offset/ count.
+        /// </summary>
+        /// <param name="bytes"> Byte array to hash.</param>
+        /// <param name="offset"> Offset within byte array.</param>
+        /// <param name="count"> Count of bytes to include.</param>
+        /// <returns> A byte array containing the hashed data.</returns>
+        public static byte[] ComputeSHAHash(byte[] bytes, int offset, int count) => SHA256.HashData(bytes.AsSpan(offset, count));
+
 
         /// <summary>
         /// Copies from <paramref name="src"/> to <paramref name="dst"/>. Maps to an IPv6 address
