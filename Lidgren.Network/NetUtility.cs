@@ -62,41 +62,31 @@ namespace Lidgren.Network
         }
 
 
-        private static NetworkInterface GetNetworkInterface()
+        /// <summary>
+        ///  Returns the first usable network interface on the running machine.
+        /// </summary>
+        private static NetworkInterface? GetNetworkInterface(AddressFamily addressFamily = AddressFamily.Unspecified)
         {
-			// TODO: cleanup
-            var computerProperties = IPGlobalProperties.GetIPGlobalProperties();
-            if (computerProperties == null)
-                return null;
+            NetworkInterface[] networkInterfaces = NetworkInterface.GetAllNetworkInterfaces();
 
-            var nics = NetworkInterface.GetAllNetworkInterfaces();
-            if (nics == null || nics.Length < 1)
-                return null;
-
-            NetworkInterface best = null;
-            foreach (NetworkInterface adapter in nics)
+            // Lidgren originally called this the "best" adapter. It was just the first LOL
+            foreach (var adaptor in networkInterfaces)
             {
-                if (adapter.NetworkInterfaceType == NetworkInterfaceType.Loopback || adapter.NetworkInterfaceType == NetworkInterfaceType.Unknown)
+                if (adaptor.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Unknown)
                     continue;
-                if (!adapter.Supports(NetworkInterfaceComponent.IPv4))
-                    continue;
-                if (best == null)
-                    best = adapter;
-                if (adapter.OperationalStatus != OperationalStatus.Up)
+                if (adaptor.OperationalStatus != OperationalStatus.Up)
                     continue;
 
-                // make sure this adapter has any ipv4 addresses
-                IPInterfaceProperties properties = adapter.GetIPProperties();
-                foreach (UnicastIPAddressInformation unicastAddress in properties.UnicastAddresses)
+                foreach (UnicastIPAddressInformation unicast in adaptor.GetIPProperties().UnicastAddresses)
                 {
-                    if (unicastAddress != null && unicastAddress.Address != null && unicastAddress.Address.AddressFamily == AddressFamily.InterNetwork)
-                    {
-                        // Yes it does, return this network interface.
-                        return adapter;
-                    }
+                    if (!IsSupportedAddressFamily(unicast.Address))
+                        continue;
+                    
+                    if ((addressFamily == AddressFamily.Unspecified) || (unicast.Address.AddressFamily == addressFamily))
+                        return adaptor; // should actually find *the best* adapter.
                 }
             }
-            return best;
+            return null;
         }
 
         /// <summary>
@@ -104,39 +94,41 @@ namespace Lidgren.Network
         /// </summary>
         public static byte[] GetMacAddressBytes()
         {
-            var ni = GetNetworkInterface();
-            if (ni == null)
-                return null;
-            return ni.GetPhysicalAddress().GetAddressBytes();
+            NetworkInterface? networkInterface = GetNetworkInterface();
+            if (networkInterface == null)
+                return Array.Empty<byte>();
+
+            return networkInterface.GetPhysicalAddress().GetAddressBytes();
         }
 
-        public static IPAddress GetBroadcastAddress()
+        /// <summary>
+        ///  Returns the broadcast address of the first IPv4 interface found.
+        /// </summary>
+        public static IPAddress? GetBroadcastAddress()
         {
-            var ni = GetNetworkInterface();
-            if (ni == null)
+            NetworkInterface? networkInterface = GetNetworkInterface(AddressFamily.InterNetwork);
+            if (networkInterface == null)
                 return null;
 
-            var properties = ni.GetIPProperties();
-            foreach (UnicastIPAddressInformation unicastAddress in properties.UnicastAddresses)
+            foreach (var unicast in networkInterface.GetIPProperties().UnicastAddresses)
             {
-                if (unicastAddress != null && unicastAddress.Address != null && unicastAddress.Address.AddressFamily == AddressFamily.InterNetwork)
-                {
-                    var mask = unicastAddress.IPv4Mask;
-                    byte[] ipAdressBytes = unicastAddress.Address.GetAddressBytes();
-                    byte[] subnetMaskBytes = mask.GetAddressBytes();
+                // only IPv4 has an actual broadcast address .-.
+                if (unicast.Address.AddressFamily != AddressFamily.InterNetwork)
+                    continue;
 
-                    if (ipAdressBytes.Length != subnetMaskBytes.Length)
-                        throw new ArgumentException("Lengths of IP address and subnet mask do not match.");
+                byte[] broadcastAddress = unicast.Address.GetAddressBytes(); // set to actual broadcast address later.
+                byte[] subnetMask = unicast.IPv4Mask.GetAddressBytes();
 
-                    byte[] broadcastAddress = new byte[ipAdressBytes.Length];
-                    for (int i = 0; i < broadcastAddress.Length; i++)
-                    {
-                        broadcastAddress[i] = (byte)(ipAdressBytes[i] | (subnetMaskBytes[i] ^ 255));
-                    }
-                    return new IPAddress(broadcastAddress);
-                }
+                // when might this happen, exactly? .-.
+                if (broadcastAddress.Length != subnetMask.Length)
+                    throw new ArgumentException("Lengths of IP address and subnet mask do not match.");
+
+                for (int i = 0; i < broadcastAddress.Length; i++)
+                    broadcastAddress[i] |= (byte)(subnetMask[i] ^ 0xFF);
+
+                return new IPAddress(broadcastAddress);
             }
-            return IPAddress.Broadcast;
+            return null;
         }
         
 
@@ -144,37 +136,29 @@ namespace Lidgren.Network
 		///  Get the cached broadcast address, if it exists. Otherwise, caches then returns it.
 		/// </summary>
 		/// <returns> The cached broadcast address.</returns>
-		public static IPAddress GetCachedBroadcastAddress() => s_broadcastAddress ??= GetBroadcastAddress();
+		public static IPAddress? GetCachedBroadcastAddress() => s_broadcastAddress ??= GetBroadcastAddress();
+        // This really shouldn't be used NGL .-.
 
         /// <summary>
         /// Gets my local IPv4 address (not necessarily external) and subnet mask
         /// </summary>
-        public static IPAddress GetMyAddress(out IPAddress mask)
+        public static IPAddress? GetMyAddress(out IPAddress? mask)
         {
-            var ni = GetNetworkInterface();
-            if (ni == null)
-            {
-                mask = null;
-                return null;
-            }
-
-            IPInterfaceProperties properties = ni.GetIPProperties();
-            foreach (UnicastIPAddressInformation unicastAddress in properties.UnicastAddresses)
-            {
-                if (unicastAddress != null && unicastAddress.Address != null && unicastAddress.Address.AddressFamily == AddressFamily.InterNetwork)
-                {
-                    mask = unicastAddress.IPv4Mask;
-                    return unicastAddress.Address;
-                }
-            }
-
             mask = null;
-            return null;
-        }
+            NetworkInterface? networkInterface = GetNetworkInterface();
+            if (networkInterface == null)
+                return null;
 
-        public static IPAddress CreateAddressFromBytes(byte[] bytes)
-        {
-            return new IPAddress(bytes);
+            foreach (var unicast in networkInterface.GetIPProperties().UnicastAddresses)
+            {
+                // IPv4 only...
+                if (unicast.Address.AddressFamily != AddressFamily.InterNetwork)
+                    continue;
+
+                mask = unicast.IPv4Mask;
+                return unicast.Address;
+            }
+            return null;
         }
 
         /// <summary>

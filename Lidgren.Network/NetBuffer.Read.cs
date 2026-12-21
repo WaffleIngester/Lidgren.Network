@@ -682,7 +682,7 @@ namespace Lidgren.Network
 			byte[] addressBytes = ReadBytes(len);
 			int port = (int)ReadUInt16();
 
-			var address = NetUtility.CreateAddressFromBytes(addressBytes);
+			var address = new IPAddress(addressBytes);
 			return new NetEndPoint(address, port);
 		}
 
