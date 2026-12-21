@@ -23,15 +23,15 @@ using NetAddress = System.Net.IPAddress;
 #endif
 
 using System;
-using System.Net;
-
-using System.Net.Sockets;
-using System.Text;
-using System.Text.RegularExpressions;
+using System.Buffers.Binary;
 using System.Collections.Generic;
-using System.Security.Cryptography;
-using System.Net.NetworkInformation;
 using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using System.Net.NetworkInformation;
+using System.Numerics;
+using System.Text;
+using System.Security.Cryptography;
 
 namespace Lidgren.Network
 {
@@ -345,40 +345,39 @@ namespace Lidgren.Network
 		/// <summary>
 		/// Create a hex string from an Int64 value
 		/// </summary>
-		public static string ToHexString(long data)
-		{
-			return ToHexString(BitConverter.GetBytes(data));
-		}
+		public static string ToHexString(long data) => Convert.ToHexString(BitConverter.GetBytes(data));
+
+        /// <summary>
+        /// Create a hex string from an array of bytes
+        /// </summary>
+        public static string ToHexString(byte[] data) => Convert.ToHexString(data, 0, data.Length);
 
 		/// <summary>
 		/// Create a hex string from an array of bytes
 		/// </summary>
-		public static string ToHexString(byte[] data)
-		{
-			return ToHexString(data, 0, data.Length);
-		}
+		public static string ToHexString(byte[] data, int offset, int length) => Convert.ToHexString(data, offset, length);
 
 		/// <summary>
-		/// Create a hex string from an array of bytes
+		/// Convert a hexadecimal string to a byte array
 		/// </summary>
-		public static string ToHexString(byte[] data, int offset, int length)
-		{
-			char[] c = new char[length * 2];
-			byte b;
-			for (int i = 0; i < length; ++i)
-			{
-				b = ((byte)(data[offset + i] >> 4));
-				c[i * 2] = (char)(b > 9 ? b + 0x37 : b + 0x30);
-				b = ((byte)(data[offset + i] & 0xF));
-				c[i * 2 + 1] = (char)(b > 9 ? b + 0x37 : b + 0x30);
-			}
-			return new string(c);
-		}
+		public static byte[] ToByteArray(string hexString) => Convert.FromHexString(hexString);
 
-		/// <summary>
-		/// Returns true if the endpoint supplied is on the same subnet as this host
-		/// </summary>
-		public static bool IsLocal(NetEndPoint endPoint)
+        /// <summary>
+        /// Converts a number of bytes to a shorter, more readable string representation
+        /// </summary>
+        public static string ToHumanReadable(long bytes)
+        {
+            if (bytes < 4000) // 1-4 kb is printed in bytes
+                return bytes + " bytes";
+            if (bytes < 1000 * 1000) // 4-999 kb is printed in kb
+                return Math.Round(((double)bytes / 1000.0), 2) + " kilobytes";
+            return Math.Round(((double)bytes / (1000.0 * 1000.0)), 2) + " megabytes"; // else megabytes
+        }
+
+        /// <summary>
+        /// Returns true if the endpoint supplied is on the same subnet as this host
+        /// </summary>
+        public static bool IsLocal(NetEndPoint endPoint)
 		{
 			if (endPoint == null)
 				return false;
@@ -408,55 +407,26 @@ namespace Lidgren.Network
 		/// Returns how many bits are necessary to hold a certain number
 		/// </summary>
 		[CLSCompliant(false)]
-		public static int BitsToHoldUInt(uint value)
-		{
-			int bits = 1;
-			while ((value >>= 1) != 0)
-				bits++;
-			return bits;
-		}
+		public static int BitsToHoldUInt(uint value) => BitOperations.Log2(value) + 1;
 
 		/// <summary>
 		/// Returns how many bits are necessary to hold a certain number
 		/// </summary>
 		[CLSCompliant(false)]
-		public static int BitsToHoldUInt64(ulong value)
-		{
-			int bits = 1;
-			while ((value >>= 1) != 0)
-				bits++;
-			return bits;
-		}
+		public static int BitsToHoldUInt64(ulong value) => BitOperations.Log2(value) + 1;
 
-		/// <summary>
-		/// Returns how many bytes are required to hold a certain number of bits
-		/// </summary>
-		public static int BytesToHoldBits(int numBits)
+        /// <summary>
+        /// Returns how many bytes are required to hold a certain number of bits
+        /// </summary>
+        public static int BytesToHoldBits(int numBits)
 		{
 			return (numBits + 7) / 8;
 		}
 
-		internal static UInt32 SwapByteOrder(UInt32 value)
-		{
-			return
-				((value & 0xff000000) >> 24) |
-				((value & 0x00ff0000) >> 8) |
-				((value & 0x0000ff00) << 8) |
-				((value & 0x000000ff) << 24);
-		}
 
-		internal static UInt64 SwapByteOrder(UInt64 value)
-		{
-			return
-				((value & 0xff00000000000000L) >> 56) |
-				((value & 0x00ff000000000000L) >> 40) |
-				((value & 0x0000ff0000000000L) >> 24) |
-				((value & 0x000000ff00000000L) >> 8) |
-				((value & 0x00000000ff000000L) << 8) |
-				((value & 0x0000000000ff0000L) << 24) |
-				((value & 0x000000000000ff00L) << 40) |
-				((value & 0x00000000000000ffL) << 56);
-		}
+		internal static uint SwapByteOrder(uint value) => BinaryPrimitives.ReverseEndianness(value);
+
+        internal static ulong SwapByteOrder(ulong value) => BinaryPrimitives.ReverseEndianness(value);
 
 		internal static bool CompareElements(byte[] one, byte[] two)
 		{
@@ -468,38 +438,10 @@ namespace Lidgren.Network
 			return true;
 		}
 
-		/// <summary>
-		/// Convert a hexadecimal string to a byte array
-		/// </summary>
-		public static byte[] ToByteArray(String hexString)
-		{
-			byte[] retval = new byte[hexString.Length / 2];
-			for (int i = 0; i < hexString.Length; i += 2)
-				retval[i / 2] = Convert.ToByte(hexString.Substring(i, 2), 16);
-			return retval;
-		}
-
-		/// <summary>
-		/// Converts a number of bytes to a shorter, more readable string representation
-		/// </summary>
-		public static string ToHumanReadable(long bytes)
-		{
-			if (bytes < 4000) // 1-4 kb is printed in bytes
-				return bytes + " bytes";
-			if (bytes < 1000 * 1000) // 4-999 kb is printed in kb
-				return Math.Round(((double)bytes / 1000.0), 2) + " kilobytes";
-			return Math.Round(((double)bytes / (1000.0 * 1000.0)), 2) + " megabytes"; // else megabytes
-		}
-
 		internal static int RelativeSequenceNumber(int nr, int expected)
 		{
 			return (nr - expected + NetConstants.NumSequenceNumbers + (NetConstants.NumSequenceNumbers / 2)) % NetConstants.NumSequenceNumbers - (NetConstants.NumSequenceNumbers / 2);
 
-			// old impl:
-			//int retval = ((nr + NetConstants.NumSequenceNumbers) - expected) % NetConstants.NumSequenceNumbers;
-			//if (retval > (NetConstants.NumSequenceNumbers / 2))
-			//	retval -= NetConstants.NumSequenceNumbers;
-			//return retval;
 		}
 
 		/// <summary>
@@ -599,7 +541,7 @@ namespace Lidgren.Network
 		/// </summary>
 		/// <param name="bytes"> Bytes to hash.</param>
 		/// <returns> A byte array containing the hashed data.</returns>
-        public static byte[] ComputeSHAHash(byte[] bytes) => SHA256.HashData(bytes);
+        public static byte[] ComputeSHA256Hash(byte[] bytes) => SHA256.HashData(bytes);
 
         /// <summary>
         ///  Computes a SHA256 hash at the specified offset/ count.
@@ -608,7 +550,7 @@ namespace Lidgren.Network
         /// <param name="offset"> Offset within byte array.</param>
         /// <param name="count"> Count of bytes to include.</param>
         /// <returns> A byte array containing the hashed data.</returns>
-        public static byte[] ComputeSHAHash(byte[] bytes, int offset, int count) => SHA256.HashData(bytes.AsSpan(offset, count));
+        public static byte[] ComputeSHA256Hash(byte[] bytes, int offset, int count) => SHA256.HashData(bytes.AsSpan(offset, count));
 
 
         /// <summary>
